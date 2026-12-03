@@ -1,273 +1,72 @@
 # latihan-hyperparameter-tuning
 
-## 1. Instalasi dan impor
+A. Hyperparameter Tuning.
 
-%pip -q install optuna
+LATIHAN 1: RANDOM SEARCH DENGAN BATCH SIZE 
 
-import random
-import time
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-import tensorflow as tf
-import optuna
+Pada latihan pertama dilakukan pengembangan Random Search dengan menambahkan batch size sebagai hyperparameter baru. Sebelumnya batch size ditetapkan sebesar 32, sedangkan pada eksperimen ini digunakan tiga pilihan,          yaitu 16, 32, dan 64.
+Dari 12 percobaan yang dilakukan, hasil terbaik diperoleh dengan learning rate 0.000817, units 128, dropout 0.177635, dan batch size 64. Kombinasi tersebut menghasilkan validation accuracy sebesar 98,61%.
+Penambahan batch size memberikan variasi konfigurasi yang dapat dieksplorasi oleh Random Search. Namun, karena beberapa parameter berubah secara bersamaan, pengaruh batch size secara individual belum dapat dipastikan.
 
-from sklearn.datasets import load_digits
-from sklearn.model_selection import train_test_split
+<img width="391" height="387" alt="image" src="https://github.com/user-attachments/assets/abb3007f-f059-426f-948f-99afaa9db61a" />
 
-SEED = 42
-random.seed(SEED)
-np.random.seed(SEED)
-tf.random.set_seed(SEED)
-optuna.logging.set_verbosity(optuna.logging.WARNING)
+LATIHAN 2: GRID SEARCH
 
-print("TensorFlow:", tf.__version__)
-print("Optuna:", optuna.__version__)
+Berdasarkan hasil pengujian Grid Search terhadap 12 kombinasi hyperparameter, diperoleh konfigurasi terbaik dengan learning rate 0.001, units 256, dropout 0.2, dan batch size 32. Konfigurasi tersebut menghasilkan validation accuracy sebesar 98,05%.
 
-## 2. Memuat dataset dan membagi data
+Jika dibandingkan dengan Random Search pada latihan pertama, Grid Search menghasilkan akurasi sedikit lebih rendah. Random Search memperoleh 98,61%, sedangkan Grid Search memperoleh 98,05%. Perbedaan ini terjadi dalam ruang pencarian yang berbeda, karena Random Search menguji empat hyperparameter, sedangkan Grid Search hanya menguji learning rate dan units.
 
-digits = load_digits()
-X = digits.data.astype("float32")
-y = digits.target.astype("int32")
+Grid Search memiliki keunggulan dalam menguji seluruh kombinasi yang sudah ditentukan secara sistematis, sedangkan Random Search lebih fleksibel dalam mengeksplorasi ruang hyperparameter.
 
-X_train, X_tmp, y_train, y_tmp = train_test_split(
-    X, y, test_size=0.4, random_state=SEED, stratify=y
-)
-X_val, X_test, y_val, y_test = train_test_split(
-    X_tmp, y_tmp, test_size=0.5, random_state=SEED, stratify=y_tmp
-)
+<img width="980" height="489" alt="image" src="https://github.com/user-attachments/assets/29715eda-f348-4921-a152-e08fe664d288" />
 
-print("Train:", X_train.shape)
-print("Validation:", X_val.shape)
-print("Test:", X_test.shape)
-
-## 3. Membentuk dan pelatihan model
-
-def build_model(lr, units, dropout):
-    model = tf.keras.Sequential([
-        tf.keras.layers.Input(shape=(64,)),
-        tf.keras.layers.Dense(units, activation="relu"),
-        tf.keras.layers.Dropout(dropout),
-        tf.keras.layers.Dense(units // 2, activation="relu"),
-        tf.keras.layers.Dropout(dropout),
-        tf.keras.layers.Dense(10, activation="softmax"),
-    ])
-    model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=lr),
-        loss="sparse_categorical_crossentropy",
-        metrics=["accuracy"]
-    )
-    return model
+<img width="940" height="566" alt="image" src="https://github.com/user-attachments/assets/4a83e9f0-7987-4758-af92-cd91921b86aa" />
 
 
-def train_model(lr, units, dropout, batch_size, epochs=40):
-    # Seed TensorFlow saja; jangan reset random Python di setiap trial.
-    tf.random.set_seed(SEED)
-    model = build_model(lr, units, dropout)
-    history = model.fit(
-        X_train, y_train,
-        validation_data=(X_val, y_val),
-        epochs=epochs,
-        batch_size=batch_size,
-        verbose=0,
-        callbacks=[
-            tf.keras.callbacks.EarlyStopping(
-                monitor="val_accuracy",
-                patience=5,
-                restore_best_weights=True
-            )
-        ]
-    )
-    best_epoch = int(np.argmax(history.history["val_accuracy"]) + 1)
-    best_val_acc = float(max(history.history["val_accuracy"]))
-    return best_val_acc, model, history, best_epoch
+LATIHAN 3 - optuna.pruners.HyperbandPruner
 
-## 4. Latihan 1 — Random Search dengan batch size
+Pada latihan ketiga dilakukan penerapan HyperbandPruner menggunakan framework Optuna untuk meningkatkan efisiensi proses hyperparameter tuning. Eksperimen dilakukan dengan 12 trial dan maksimal 40 epoch pada setiap trial.
+Berdasarkan hasil eksperimen, terdapat 7 trial yang berhasil diselesaikan dan 5 trial yang dihentikan lebih awal melalui mekanisme pruning. Konfigurasi hyperparameter terbaik diperoleh dengan learning rate sebesar 0.001329, units sebanyak 256, dan dropout sebesar 0.365997.
+Konfigurasi tersebut menghasilkan validation accuracy sebesar 98,9% dengan waktu eksekusi 202,11 detik.
+Hasil ini menunjukkan bahwa Hyperband dapat menghentikan percobaan yang kurang menjanjikan sehingga tidak semua trial harus menyelesaikan seluruh epoch. Dengan demikian, mekanisme pruning dapat membantu mengoptimalkan penggunaan sumber daya komputasi.
+Dibandingkan hasil Random Search dan Grid Search sebelumnya, penerapan TPE dengan Hyperband memperoleh validation accuracy tertinggi dalam eksperimen ini. Namun, perbedaan ruang pencarian dan mekanisme pelatihan perlu diperhatikan sebelum menyimpulkan bahwa metode tersebut selalu lebih unggul.
 
-random.seed(SEED)
-random_results = []
-best_random_model = None
-best_random_acc = -1
+<img width="658" height="130" alt="image" src="https://github.com/user-attachments/assets/821411d7-c629-48cc-939e-7ebce52bc2bc" />
 
-for trial in range(1, 13):
-    cfg = {
-        "lr": 10 ** random.uniform(-4, -1.5),
-        "units": random.choice([32, 64, 128, 256]),
-        "dropout": random.uniform(0.0, 0.5),
-        "batch_size": random.choice([16, 32, 64]),
-    }
-    acc, model, history, best_epoch = train_model(**cfg)
-    row = {"trial": trial, **cfg, "val_accuracy": acc, "best_epoch": best_epoch}
-    random_results.append(row)
-    print(f"Trial {trial:02d} | val_acc={acc:.4f} | {cfg}")
-    if acc > best_random_acc:
-        best_random_acc = acc
-        best_random_model = model
-        best_random_cfg = cfg.copy()
+B. Hyperparameter Tuning Optuna
 
-random_df = pd.DataFrame(random_results).sort_values("val_accuracy", ascending=False)
-display(random_df)
-print("Konfigurasi terbaik:", best_random_cfg)
-print("Best validation accuracy:", round(best_random_acc, 4))
+Latihan 1: Perbandingan Random Search dan Optuna
 
-### Test untuk Random Search
+Berdasarkan hasil eksperimen, Random Search dengan penambahan batch size memperoleh validation accuracy sebesar 98,61%, sedangkan Optuna dengan TPE dan Hyperband memperoleh validation accuracy sebesar 98,9%.
+Optuna menghasilkan akurasi lebih tinggi dengan selisih sekitar 0,29 poin persentase. Pada eksperimen Optuna, dari 12 trial terdapat 9 trial yang selesai dan 3 trial yang dihentikan melalui mekanisme pruning.
+Perbedaan utama kedua metode terletak pada mekanisme pencarian hyperparameter. Random Search memilih kombinasi secara acak, sedangkan TPE pada Optuna memanfaatkan informasi dari percobaan sebelumnya untuk membantu menentukan kombinasi berikutnya. Selain itu, Hyperband dapat menghentikan trial yang kurang menjanjikan.
+Hasil eksperimen menunjukkan bahwa Optuna memperoleh validation accuracy sedikit lebih tinggi dibandingkan Random Search. Namun, perbandingan ini belum sepenuhnya setara karena Random Search menggunakan batch size yang bervariasi, sedangkan Optuna menggunakan batch size tetap 32.
 
-random_test_loss, random_test_acc = best_random_model.evaluate(X_test, y_test, verbose=0)
-print(f"Random Search test accuracy: {random_test_acc:.4f}")
+<img width="789" height="490" alt="image" src="https://github.com/user-attachments/assets/20fd1769-fb49-4195-9447-ea228248b36f" />
 
-## 5. Latihan 2 — Grid Search untuk learning rate dan units
+LATIHAN 2: RANDOM SAMPLER + HYPERBAND
 
-lr_grid = [0.0001, 0.001, 0.01]
-units_grid = [32, 64, 128, 256]
-grid_results = []
+Pada latihan kedua dilakukan perubahan sampler pada Optuna, yaitu dari TPESampler menjadi RandomSampler. Tujuan percobaan ini adalah mengetahui perbedaan performa kedua metode dalam mencari kombinasi hyperparameter terbaik.
+Berdasarkan hasil eksperimen, TPE memperoleh validation accuracy sebesar 98,89%, sedangkan RandomSampler memperoleh 98,61%. Dengan demikian, TPE menghasilkan akurasi sekitar 0,28 poin persentase lebih tinggi dibandingkan RandomSampler.
+Dari sisi waktu eksekusi, TPE membutuhkan waktu 106,31 detik, sedangkan RandomSampler membutuhkan waktu sekitar 106,31 detik. Kedua metode memiliki waktu eksekusi yang hampir sama.
+Pada penggunaan HyperbandPruner, TPE menyelesaikan 9 trial dan memangkas 3 trial, sedangkan RandomSampler menyelesaikan 7 trial dan memangkas 5 trial.
+Hasil ini menunjukkan bahwa TPE memberikan performa akurasi yang sedikit lebih baik dibandingkan RandomSampler pada eksperimen yang dilakukan. Hal tersebut dapat terjadi karena TPE memanfaatkan informasi dari percobaan sebelumnya untuk menentukan kombinasi hyperparameter berikutnya, sedangkan RandomSampler memilih kombinasi secara acak.
 
-for i, lr in enumerate(lr_grid, start=1):
-    for units in units_grid:
-        cfg = {"lr": lr, "units": units, "dropout": 0.2, "batch_size": 32}
-        acc, model, history, best_epoch = train_model(**cfg)
-        grid_results.append({
-            **cfg, "val_accuracy": acc, "best_epoch": best_epoch
-        })
-        print(f"Grid {len(grid_results):02d}/12 | lr={lr} | units={units} | val_acc={acc:.4f}")
+<img width="691" height="451" alt="image" src="https://github.com/user-attachments/assets/8d3fa58e-4a58-4801-b6b6-dad21d407e61" />
 
-grid_df = pd.DataFrame(grid_results).sort_values("val_accuracy", ascending=False)
-display(grid_df)
-best_grid = grid_df.iloc[0].to_dict()
-print("Kombinasi terbaik:", best_grid)
+Latihan 3: Perbandingan Hyperband dan NopPruner
 
-## 6. Latihan 3 — Optuna : TPE + Hyperband dibandingkan RandomSampler
-
-N_EPOCHS = 40
-
-def make_objective():
-    def objective(trial):
-        lr = trial.suggest_float("lr", 1e-4, 1e-1, log=True)
-        units = trial.suggest_int("units", 32, 256, step=32)
-        dropout = trial.suggest_float("dropout", 0.0, 0.5)
-        batch_size = trial.suggest_categorical("batch_size", [16, 32, 64])
-
-        tf.random.set_seed(SEED + trial.number)
-        model = build_model(lr, units, dropout)
-        best_acc = 0.0
-
-        for epoch in range(N_EPOCHS):
-            model.fit(
-                X_train, y_train, epochs=1,
-                batch_size=batch_size, verbose=0
-            )
-            val_acc = float(model.evaluate(X_val, y_val, verbose=0)[1])
-            best_acc = max(best_acc, val_acc)
-            trial.report(val_acc, epoch)
-            if trial.should_prune():
-                raise optuna.TrialPruned()
-
-        return best_acc
-    return objective
+Pada latihan ketiga dilakukan perubahan pruner dari HyperbandPruner menjadi NopPruner. Tujuan percobaan ini adalah mengetahui pengaruh mekanisme pruning terhadap performa model dan waktu komputasi.
+Berdasarkan hasil eksperimen, Hyperband memperoleh validation accuracy sebesar 98,89%, sedangkan NopPruner memperoleh 98,33%. Dengan demikian, Hyperband menghasilkan akurasi sekitar 0,56 poin persentase lebih tinggi pada eksperimen ini.
+Dari sisi waktu eksekusi, Hyperband membutuhkan waktu 106,31 detik, sedangkan NopPruner membutuhkan waktu 160,34 detik. Terdapat selisih sekitar 54,03 detik atau penghematan waktu sekitar 33,69% dengan menggunakan Hyperband.
+Hyperband menyelesaikan 9 trial dan memangkas 3 trial. Sementara itu, NopPruner menyelesaikan seluruh 12 trial tanpa melakukan pruning.
+Hasil ini menunjukkan bahwa Hyperband dapat meningkatkan efisiensi komputasi dengan menghentikan percobaan yang kurang menjanjikan. Pada eksperimen ini, Hyperband juga menghasilkan validation accuracy lebih tinggi dibandingkan NopPruner.
+Dengan demikian, penggunaan pruner dapat menjadi salah satu strategi untuk menghemat sumber daya komputasi dalam proses hyperparameter tuning. Namun, hasil tersebut hanya berlaku pada konfigurasi dan eksperimen yang dilakukan, bukan berarti Hyperband selalu menghasilkan akurasi lebih tinggi.
 
 
-def run_study(sampler, pruner, label):
-    study = optuna.create_study(
-        direction="maximize",
-        sampler=sampler,
-        pruner=pruner
-    )
-    start = time.perf_counter()
-    study.optimize(make_objective(), n_trials=12)
-    elapsed = time.perf_counter() - start
-    complete = sum(t.state == optuna.trial.TrialState.COMPLETE for t in study.trials)
-    pruned = sum(t.state == optuna.trial.TrialState.PRUNED for t in study.trials)
-    return {
-        "label": label, "study": study, "seconds": elapsed,
-        "complete": complete, "pruned": pruned,
-        "best_val_accuracy": study.best_value,
-        "best_params": study.best_params
-    }
+<img width="789" height="490" alt="image" src="https://github.com/user-attachments/assets/42ae61ed-c40d-4467-99cd-4b591f303357" />
 
-tpe_hyperband = run_study(
-    optuna.samplers.TPESampler(seed=SEED),
-    optuna.pruners.HyperbandPruner(),
-    "TPE + Hyperband"
-)
-random_hyperband = run_study(
-    optuna.samplers.RandomSampler(seed=SEED),
-    optuna.pruners.HyperbandPruner(),
-    "RandomSampler + Hyperband"
-)
 
-for result in [tpe_hyperband, random_hyperband]:
-    print("\\n", result["label"])
-    print("Trial selesai:", result["complete"])
-    print("Trial dipangkas:", result["pruned"])
-    print("Waktu (detik):", round(result["seconds"], 2))
-    print("Best validation accuracy:", round(result["best_val_accuracy"], 4))
-    print("Best params:", result["best_params"])
 
-## 7. Latihan 4 — Membandingkan Hyperband dengan NopPruner
 
-tpe_no_pruner = run_study(
-    optuna.samplers.TPESampler(seed=SEED),
-    optuna.pruners.NopPruner(),
-    "TPE + NopPruner"
-)
 
-comparison = pd.DataFrame([
-    {k: r[k] for k in ["label", "seconds", "complete", "pruned", "best_val_accuracy"]}
-    for r in [tpe_hyperband, tpe_no_pruner, random_hyperband]
-])
-display(comparison)
-
-## 8. Visualisasi perbandingan hasil
-
-plt.figure(figsize=(9, 5))
-plt.bar(comparison["label"], comparison["best_val_accuracy"])
-plt.ylabel("Best validation accuracy")
-plt.title("Perbandingan Best Validation Accuracy")
-plt.ylim(0, 1.05)
-plt.xticks(rotation=15, ha="right")
-plt.tight_layout()
-plt.show()
-
-plt.figure(figsize=(9, 5))
-plt.bar(comparison["label"], comparison["seconds"])
-plt.ylabel("Waktu eksekusi (detik)")
-plt.title("Perbandingan Waktu Eksekusi")
-plt.xticks(rotation=15, ha="right")
-plt.tight_layout()
-plt.show()
-
-## 9. Evaluasi model - Tes set Optuna 
-
-best_params = tpe_hyperband["best_params"]
-X_train_val = np.concatenate([X_train, X_val])
-y_train_val = np.concatenate([y_train, y_val])
-
-tf.random.set_seed(SEED)
-final_model = build_model(
-    best_params["lr"], best_params["units"], best_params["dropout"]
-)
-final_model.fit(
-    X_train_val, y_train_val,
-    epochs=N_EPOCHS,
-    batch_size=best_params["batch_size"],
-    verbose=0
-)
-final_test_loss, final_test_acc = final_model.evaluate(X_test, y_test, verbose=0)
-print(f"Optuna TPE + Hyperband test accuracy: {final_test_acc:.4f}")
-
-## 10. Save hasil eksperimen
-
-random_df.to_csv("random_search_batch_size_results.csv", index=False)
-grid_df.to_csv("grid_search_results.csv", index=False)
-comparison.to_csv("optuna_comparison_results.csv", index=False)
-
-print("File CSV hasil eksperimen berhasil disimpan.")
-
-## 11. Analisis dan kesimpulan
-
-Berdasarkan seluruh eksperimen hyperparameter tuning yang telah dilakukan, dapat disimpulkan bahwa pemilihan hyperparameter memiliki pengaruh terhadap performa model Deep Learning.
-
-Random Search dengan penambahan batch size menghasilkan validation accuracy terbaik sebesar 98.61%, sedangkan Grid Search memperoleh 98.05%. Pada eksperimen Optuna, RandomSampler dengan Hyperband menghasilkan validation accuracy sebesar 98.89%, sedikit lebih tinggi dibandingkan TPE dengan Hyperband sebesar 98.33%.
-
-Penggunaan Hyperband juga terbukti membantu mengurangi waktu komputasi melalui mekanisme pruning. Hal ini terlihat dari waktu eksekusi TPE dengan Hyperband yang lebih singkat dibandingkan TPE dengan NopPruner.
-
-Secara keseluruhan, proses hyperparameter tuning membantu menemukan konfigurasi model yang lebih optimal dan memberikan pemahaman mengenai pengaruh learning rate, jumlah units, dropout, batch size, sampler, dan pruner terhadap performa model.
